@@ -3,6 +3,7 @@ use anyhow::{Context as _, Result, ensure};
 use atomic_write_file::AtomicWriteFile;
 use bytes::Bytes;
 use futures_util::{StreamExt as _, stream};
+use jiff::civil::Date;
 use pmtiles::{
     AsyncPmTilesReader, HashMapCache, HttpBackend, MmapBackend, PmTilesWriter, TileCoord, TileId,
     TileType, reqwest::Client,
@@ -20,6 +21,7 @@ use std::{
 
 const BUILDS_INDEX: &str = "https://build-metadata.protomaps.dev/builds.json";
 const BUILDS_ORIGIN: &str = "https://build.protomaps.com";
+const MAX_CATALOG_BYTES: usize = 1 << 20;
 const FORGE_BATCH: usize = 64;
 const FORGE_CONCURRENCY: usize = 8;
 const MAX_FORGE_TILES: usize = 8_192;
@@ -422,7 +424,10 @@ impl Reach {
         }
         let namespace = match &self.origin.address {
             Address::Catalogue => "protomaps-v4".to_owned(),
-            Address::Fixed(url) => digest_hex(Sha256::digest(url.as_str()).as_slice()),
+            Address::Fixed(url) => build_namespace(url).map_or_else(
+                || digest_hex(Sha256::digest(url.as_str()).as_slice()),
+                str::to_owned,
+            ),
         };
         let target = roaming_tile_path(&self.origin.cache.join(namespace), key);
         if let Ok(bytes) = fs::read(&target) {
@@ -496,27 +501,67 @@ struct Build {
     key: String,
 }
 
-pub async fn resolve_protomaps() -> Result<pmtiles::reqwest::Url> {
-    resolve_catalogue(&client()?).await
+/// Resolve the newest dated Protomaps archive for a blocking installer.
+pub fn latest_protomaps_day() -> Result<String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .context("build Protomaps catalogue runtime")?;
+    runtime.block_on(async { latest_build(&client()?).await })
 }
 
 async fn resolve_catalogue(client: &Client) -> Result<pmtiles::reqwest::Url> {
-    let response = client
+    let day = latest_build(client).await?;
+    pmtiles::reqwest::Url::parse(&format!("{BUILDS_ORIGIN}/{day}.pmtiles"))
+        .context("invalid Protomaps URL")
+}
+
+async fn latest_build(client: &Client) -> Result<String> {
+    let mut response = client
         .get(BUILDS_INDEX)
         .send()
         .await
         .context("fetch Protomaps build index")?
         .error_for_status()
         .context("Protomaps build index rejected request")?;
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .context("read Protomaps build index")?
+    {
+        ensure!(
+            chunk.len() <= MAX_CATALOG_BYTES - body.len(),
+            "Protomaps build index exceeds {MAX_CATALOG_BYTES} bytes"
+        );
+        body.extend_from_slice(&chunk);
+    }
     let builds: Vec<Build> =
-        serde_json::from_slice(&response.bytes().await?).context("parse Protomaps build index")?;
-    let key = builds
-        .into_iter()
-        .map(|build| build.key)
-        .filter(|key| valid_build_key(key))
-        .max()
-        .context("Protomaps build index contains no daily PMTiles archive")?;
-    pmtiles::reqwest::Url::parse(&format!("{BUILDS_ORIGIN}/{key}")).context("invalid Protomaps URL")
+        serde_json::from_slice(&body).context("parse Protomaps build index")?;
+    newest_build_day(builds.iter().map(|build| build.key.as_str()))
+        .map(str::to_owned)
+        .context("Protomaps build index contains no dated PMTiles archive")
+}
+
+fn newest_build_day<'a>(keys: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    keys.into_iter().filter_map(build_day).max()
+}
+
+fn build_day(key: &str) -> Option<&str> {
+    key.strip_suffix(".pmtiles")
+        .filter(|day| day.len() == 8 && Date::strptime("%Y%m%d", day).is_ok())
+}
+
+fn build_namespace(url: &pmtiles::reqwest::Url) -> Option<&str> {
+    if url.scheme() != "https"
+        || url.host_str() != Some("build.protomaps.com")
+        || url.port().is_some()
+        || url.query().is_some()
+        || !url.username().is_empty()
+    {
+        return None;
+    }
+    build_day(url.path().strip_prefix('/')?)
 }
 
 fn forge_archive(
@@ -706,12 +751,6 @@ fn collect_roaming_cache(root: &Path, files: &mut Vec<CacheFile>) -> Result<()> 
     Ok(())
 }
 
-fn valid_build_key(key: &str) -> bool {
-    key.len() == 16
-        && key.ends_with(".pmtiles")
-        && key[..8].bytes().all(|byte| byte.is_ascii_digit())
-}
-
 fn digest_hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut hex = String::with_capacity(bytes.len() * 2);
@@ -731,6 +770,24 @@ mod tests {
         sync::atomic::{AtomicBool, AtomicUsize, Ordering},
         thread::{self, JoinHandle},
     };
+
+    #[test]
+    fn build_dates_are_civil_dates_not_digit_soup() {
+        assert_eq!(
+            newest_build_day([
+                "20260824.pmtiles",
+                "20260826.layerstats.parquet",
+                "../../27.pmtiles",
+                "20260230.pmtiles",
+                "20260826.pmtiles",
+            ]),
+            Some("20260826")
+        );
+        assert_eq!(
+            newest_build_day(["latest.pmtiles", "20260826.parquet"]),
+            None
+        );
+    }
 
     #[test]
     fn detail_crosses_http_range_once_then_resides_in_cache() -> Result<()> {

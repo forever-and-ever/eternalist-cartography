@@ -32,4 +32,4 @@ pub use sheet::{
     Boundary, Disclosure, FillStyle, Ink, Intaglio, LabelStyle, Letter, Lettering, Line, Place,
     Plate, Road, Sheet, StrokeStyle, Surface, WaterName,
 };
-pub use supply::{Archive, Cut, Origin, Region, Supply, frame_keys, resolve_protomaps};
+pub use supply::{Archive, Cut, Origin, Region, Supply, frame_keys, latest_protomaps_day};

@@ -24,6 +24,7 @@ eternalist-apps = ">=0.14, <0.16"
 fast-mvt = { version = "0.6.2", default-features = false, features = ["reader"] }
 futures-util = "0.3.34"
 geo-types = "0.7.20"
+jiff = "0.2.35"
 lyon_tessellation = "1.0.21"
 pmtiles = { version = "0.24.0", default-features = false, features = ["http-async", "mmap-async-tokio", "reqwest-rustls", "write"] }
 serde_json = "1.0.151"
