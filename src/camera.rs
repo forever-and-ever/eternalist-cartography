@@ -323,6 +323,14 @@ fn mercator_lon_lat(world: vec2f) -> vec2f {
                  atan(sinh(3.14159265359 * (1.0 - 2.0 * world.y))));
 }
 
+fn mercator_tile_points(local: vec2f, origin_delta: vec2f, tile_span: f32, instance: u32, wrap_radius: u32, world_points: f32) -> vec2f {
+    // The whole tile wraps together; wrapping each vertex tears its triangles.
+    var delta = origin_delta + local * tile_span;
+    delta.x -= round(origin_delta.x + tile_span * 0.5);
+    delta.x += f32(instance) - f32(wrap_radius);
+    return delta * world_points;
+}
+
 fn mercator_clip(offset_points: vec2f, viewport_points: vec2f) -> vec4f {
     let clip = offset_points / viewport_points * 2.0;
     return vec4f(clip.x, -clip.y, 0.0, 1.0);
