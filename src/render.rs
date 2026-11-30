@@ -98,6 +98,26 @@ impl VectorPatch {
     pub fn contains(&self, world: [f64; 2]) -> bool {
         self.cell.is_none_or(|cell| cell.contains(world))
     }
+
+    pub(crate) fn owns_label_anchor(&self, world: [f64; 2]) -> bool {
+        let Some(cell) = self.cell else {
+            return true;
+        };
+        let key = self.tile.key;
+        if cell.key == key {
+            return true;
+        }
+        // The buffer belongs to the supplying tile, but drawing still uses
+        // the real anchor. A split ancestor admits that anchor in one cell.
+        let divisions = f64::from(1_u32 << key.zoom);
+        let origin = [key.x, key.y];
+        let [x, y] = std::array::from_fn(|axis| {
+            let lower = f64::from(origin[axis]) / divisions;
+            let upper = f64::from(origin[axis] + 1) / divisions;
+            world[axis].clamp(lower, upper.next_down())
+        });
+        cell.contains([x, y])
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

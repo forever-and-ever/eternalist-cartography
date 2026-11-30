@@ -640,7 +640,7 @@ impl Basemap {
                     .tile
                     .labels
                     .iter()
-                    .filter(|label| patch.contains(label.world))
+                    .filter(|label| patch.owns_label_anchor(label.world))
             })
             .map(|label| annotation::PointLabel {
                 world: label.world,
@@ -658,7 +658,7 @@ impl Basemap {
                     label
                         .path
                         .get(label.path.len() / 2)
-                        .is_some_and(|world| patch.contains(*world))
+                        .is_some_and(|world| patch.owns_label_anchor(*world))
                 })
             })
             .map(|label| annotation::LineLabel {
@@ -696,7 +696,7 @@ impl Basemap {
                     .tile
                     .labels
                     .iter()
-                    .filter(|label| patch.contains(label.world))
+                    .filter(|label| patch.owns_label_anchor(label.world))
             })
             .collect::<Vec<_>>();
         candidates.sort_unstable_by_key(|label| label.rank);
