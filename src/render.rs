@@ -106,6 +106,15 @@ pub enum VectorLayer {
     Interrupted,
 }
 
+impl VectorLayer {
+    const fn slot(self) -> usize {
+        match self {
+            Self::Basemap => 0,
+            Self::Interrupted => 1,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GeometryPass {
     Fills,
@@ -178,7 +187,12 @@ impl CallbackTrait for VectorPaint {
         let Some(gpu) = resources.get::<VectorMapGpu>() else {
             return;
         };
-        pass.set_bind_group(0, &gpu.bind, &[]);
+        let projection = &gpu.projections[self.layer.slot()];
+        let Some(uniform) = projection.value.as_ref() else {
+            return;
+        };
+        let instances = uniform.wrap_radius * 2 + 1;
+        pass.set_bind_group(0, &projection.bind, &[]);
         if self.geometry != GeometryPass::Strokes {
             pass.set_pipeline(&gpu.fill_pipeline);
             for patch in self.patches.iter() {
@@ -200,10 +214,10 @@ impl CallbackTrait for VectorPaint {
                     && !exact_fills(self, tile.key)
                 {
                     pass.set_pipeline(&baking.material_pipeline);
-                    material.paint(pass, &tile.buffer, &tile.transform, gpu.instances);
+                    material.paint(pass, &tile.buffer, &tile.transform, instances);
                 } else if let Some(draw) = &tile.fills {
                     pass.set_pipeline(&gpu.fill_pipeline);
-                    draw.paint(pass, &tile.buffer, &tile.transform, gpu.instances);
+                    draw.paint(pass, &tile.buffer, &tile.transform, instances);
                 }
             }
         }
@@ -225,7 +239,7 @@ impl CallbackTrait for VectorPaint {
                     detail: patch.detail,
                 }) && let Some(draw) = &tile.strokes
                 {
-                    draw.paint(pass, &tile.buffer, &tile.transform, gpu.instances);
+                    draw.paint(pass, &tile.buffer, &tile.transform, instances);
                 }
             }
         }
@@ -273,21 +287,60 @@ fn set_patch_scissor(
     true
 }
 
+// A corpus's projection cannot overwrite an earlier layer's draw. Callback
+// preparation completes for both layers before either begins painting.
+struct Projection {
+    buffer: wgpu::Buffer,
+    bind: wgpu::BindGroup,
+    value: Option<Uniform>,
+}
+
+impl Projection {
+    fn raise(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vector-map-uniform"),
+            size: size_of::<Uniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("vector-map"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: buffer.as_entire_binding(),
+            }],
+        });
+        Self {
+            buffer,
+            bind,
+            value: None,
+        }
+    }
+
+    fn update(&mut self, queue: &wgpu::Queue, uniform: &Uniform) {
+        if self
+            .value
+            .is_none_or(|current| bytemuck::bytes_of(&current) != bytemuck::bytes_of(uniform))
+        {
+            queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(uniform));
+            self.value = Some(*uniform);
+        }
+    }
+}
+
 pub(crate) struct VectorMapGpu {
     fill_pipeline: wgpu::RenderPipeline,
     stroke_pipeline: wgpu::RenderPipeline,
     interrupted_stroke_pipeline: wgpu::RenderPipeline,
     baking: Option<Baking>,
-    uniform: wgpu::Buffer,
-    bind: wgpu::BindGroup,
-    uniform_value: Option<Uniform>,
+    projections: [Projection; 2],
     tiles: HashMap<GpuKey, GpuTile>,
     active: HashMap<VectorLayer, ActiveCorpus>,
     active_set: HashSet<GpuKey>,
     order: VecDeque<(GpuKey, u64)>,
     epoch: u64,
     bytes: usize,
-    instances: u32,
     profile: bool,
 }
 
@@ -297,12 +350,6 @@ impl VectorMapGpu {
         format: wgpu::TextureFormat,
         capabilities: Capabilities,
     ) -> Self {
-        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("vector-map-uniform"),
-            size: size_of::<Uniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("vector-map"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -316,14 +363,7 @@ impl VectorMapGpu {
                 count: None,
             }],
         });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("vector-map"),
-            layout: &layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform.as_entire_binding(),
-            }],
-        });
+        let projections = std::array::from_fn(|_| Projection::raise(device, &layout));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("vector-map"),
             bind_group_layouts: &[Some(&layout)],
@@ -376,16 +416,13 @@ impl VectorMapGpu {
             baking,
             stroke_pipeline,
             interrupted_stroke_pipeline,
-            uniform,
-            bind,
-            uniform_value: None,
+            projections,
             tiles: HashMap::new(),
             active: HashMap::new(),
             active_set: HashSet::new(),
             order: VecDeque::new(),
             epoch: 0,
             bytes: 0,
-            instances: 1,
             profile: std::env::var_os("ETERNALIST_PROFILE_BASEMAP").is_some(),
         }
     }
@@ -469,14 +506,8 @@ impl VectorMapGpu {
             paint.repaint.request_repaint();
         }
         let uniform = Uniform::forge(paint, pixels_per_point);
-        if self
-            .uniform_value
-            .is_none_or(|current| bytemuck::bytes_of(&current) != bytemuck::bytes_of(&uniform))
-        {
-            queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
-            self.uniform_value = Some(uniform);
-        }
-        self.instances = uniform.wrap_radius.saturating_mul(2).saturating_add(1);
+        let projection = &mut self.projections[paint.layer.slot()];
+        projection.update(queue, &uniform);
         if let Some(baking) = &self.baking
             && paint.geometry != GeometryPass::Strokes
         {
@@ -500,7 +531,7 @@ impl VectorMapGpu {
                     material.bake(
                         encoder,
                         baking,
-                        &self.bind,
+                        &projection.bind,
                         &tile.buffer,
                         &tile.transform,
                         uniform.wrap_radius,

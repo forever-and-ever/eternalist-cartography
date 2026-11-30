@@ -190,12 +190,9 @@ impl Forge {
         }
         for feature in layer.features() {
             let tags = FeatureTags::read(feature)?;
-            let geometry = feature.geometry()?;
-            if let Some(surface) = classify_surface(name, tags.kind)
-                && let Some(style) = sheet.fill(surface, tags.disclosure())
-            {
-                self.fill_geometry(&geometry, extent, style)?;
-            }
+            let disclosure = tags.disclosure();
+            let fill = classify_surface(name, tags.kind)
+                .and_then(|surface| sheet.fill(surface, disclosure));
             let road = if name == "roads" {
                 classify_road(tags.kind, tags.detail)
             } else {
@@ -210,12 +207,7 @@ impl Forge {
                 )?))),
                 _ => None,
             };
-            if let Some(line) = line
-                && let Some(style) = sheet.stroke(line, tags.disclosure(), self.key)
-            {
-                self.stroke_geometry(&geometry, extent, style);
-            }
-            let Some(text) = tags.name else { continue };
+            let stroke = line.and_then(|line| sheet.stroke(line, disclosure, self.key));
             let letter = match name {
                 "roads" => road.map(Letter::Road),
                 "water" => match tags.detail.or(tags.kind) {
@@ -232,8 +224,22 @@ impl Forge {
                 },
                 _ => None,
             };
-            let Some(letter) = letter else { continue };
-            let Some(style) = sheet.label(letter, tags.disclosure()) else {
+            let label = tags.name.zip(letter).and_then(|(text, letter)| {
+                sheet
+                    .label(letter, disclosure)
+                    .map(|style| (text, letter, style))
+            });
+            if fill.is_none() && stroke.is_none() && label.is_none() {
+                continue;
+            }
+            let geometry = feature.geometry()?;
+            if let Some(style) = fill {
+                self.fill_geometry(&geometry, extent, style)?;
+            }
+            if let Some(style) = stroke {
+                self.stroke_geometry(&geometry, extent, style);
+            }
+            let Some((text, letter, style)) = label else {
                 continue;
             };
             if let Letter::Road(_) = letter {
