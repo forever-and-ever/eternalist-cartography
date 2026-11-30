@@ -229,18 +229,28 @@ impl Basemap {
     }
 
     pub fn survey(&mut self, frame: Frame, ctx: &egui::Context) -> CartographicPlan {
-        self.absorb(ctx);
-        self.service_deadline_reached(Instant::now());
         let cartography = self
             .clock
             .get_or_insert_with(|| CartographicClock::new(frame.camera))
             .observe(frame.camera, ctx);
+        self.survey_with_plan(frame, ctx, cartography);
+        cartography
+    }
+
+    /// Survey with a clock the caller also uses while no basemap is available.
+    pub fn survey_with_plan(
+        &mut self,
+        frame: Frame,
+        ctx: &egui::Context,
+        cartography: CartographicPlan,
+    ) {
+        self.absorb(ctx);
+        self.service_deadline_reached(Instant::now());
         self.cartography = Some(cartography);
         self.resolve(frame, cartography, ctx);
         if let Some(deadline) = self.service_deadline() {
             ctx.request_repaint_after(deadline.saturating_duration_since(Instant::now()));
         }
-        cartography
     }
 
     pub fn paint_paper(&self, painter: &Painter, frame: Frame) {

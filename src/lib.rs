@@ -21,7 +21,7 @@ mod worker;
 
 pub use annotation::Composition as AnnotationComposition;
 pub use basemap::{ArchiveState, Basemap};
-pub use clock::CartographicPlan;
+pub use clock::{CartographicClock, CartographicPlan};
 pub use decoder::{
     APPARITION_SPAN, FillPoint, Label, LabelKind, Mesh, StrokePoint, VectorTile, apparition,
     join_normal, same_point,
