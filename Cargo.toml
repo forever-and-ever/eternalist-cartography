@@ -1,10 +1,11 @@
 [workspace]
 members = []
 resolver = "3"
+package = {}
 
 [package]
 name = "eternalist-cartography"
-version = "0.0.0"
+version = "0.1.0"
 description = "Web Mercator camera, Protomaps tile supply and layered rendering for native egui."
 edition = "2024"
 license = "MIT OR Apache-2.0"
