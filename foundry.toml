@@ -23,7 +23,8 @@ reason = "No native evidence for the memory-mapped tile supply or renderer on Wi
 [[proofs]]
 name = "source"
 laws = ["source"]
-run = ["./check.py", "verify"]
+# Ubuntu’s Foundry runner ships pipx, but not uv.
+run = ["pipx", "run", "--spec", "uv==0.12.5", "uv", "run", "--script", "check.py", "verify"]
 timeout-minutes = 30
 
 [[proofs]]
