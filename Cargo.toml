@@ -4,12 +4,13 @@ resolver = "3"
 
 [package]
 name = "eternalist-cartography"
-version = "0.1.0"
+version = "0.0.0"
 description = "Web Mercator camera, Protomaps tile supply and layered rendering for native egui."
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/forever-and-ever/eternalist-cartography"
 readme = "README.md"
+include = ["/src/**", "/examples/**", "/LICENSE-*", "/README.md"]
 rust-version = "1.99.0"
 keywords = ["egui", "cartography", "protomaps", "pmtiles", "mercator"]
 categories = ["gui", "science::geo"]
@@ -112,11 +113,12 @@ format_command = ["cargo", "fmt", "--all", "--check"]
 clippy_command = [
   "cargo",
   "clippy",
+  "--locked",
   "--workspace",
   "--all-targets",
   "--all-features",
 ]
-test_command = ["cargo", "test", "--workspace", "--all-targets", "--all-features"]
+test_command = ["cargo", "test", "--locked", "--workspace", "--all-targets", "--all-features"]
 doc_command = ["cargo", "doc", "--workspace", "--all-features", "--no-deps"]
 canonicalize_commands = [
   [

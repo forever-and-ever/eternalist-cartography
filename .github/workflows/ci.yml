@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  foundry:
+    name: Foundry
+    # Only the Foundry's tag-gated publisher uses write authority; every proof
+    # job inside the workflow runs read-only.
+    permissions:
+      contents: write
+    uses: forever-and-ever/eternalist-foundry/.github/workflows/pipeline.yml@fleet

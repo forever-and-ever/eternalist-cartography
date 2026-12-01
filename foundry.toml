@@ -1,0 +1,33 @@
+schema = 1
+
+[product]
+name = "Eternalist Cartography"
+package = "eternalist-cartography"
+profile = "rust-library"
+
+[coordinates]
+release-tested = ["linux-x86_64"]
+
+[[exclusions]]
+coordinate = "macos-aarch64"
+reason = "No native evidence for the memory-mapped tile supply or renderer on macOS."
+
+[[exclusions]]
+coordinate = "macos-x86_64"
+reason = "No native evidence for the memory-mapped tile supply or renderer on macOS."
+
+[[exclusions]]
+coordinate = "windows-x86_64"
+reason = "No native evidence for the memory-mapped tile supply or renderer on Windows."
+
+[[proofs]]
+name = "source"
+laws = ["source"]
+run = ["./check.py", "verify"]
+timeout-minutes = 30
+
+[[proofs]]
+name = "host"
+laws = ["host"]
+coordinates = ["linux-x86_64"]
+timeout-minutes = 30
