@@ -959,8 +959,14 @@ fn wrap_radius(world_width: f32, center_x: f32) -> u32 {
     (west.max(east).ceil() as u32).min(MAX_WRAP_RADIUS)
 }
 
+/// Magnification past a tile's zoom from which its exact fills draw instead of its baked
+/// material: few tiles then cover the sheet, so exact fills cost little, while the material's
+/// fixed texels would show. The law ignores motion: a pan that fell back to the material
+/// would turn every drag at depth into a smear of texels.
+const EXACT_FILL_MAGNIFICATION: f32 = 0.75;
+
 fn exact_fills(paint: &VectorPaint, key: TileKey) -> bool {
-    paint.settled && paint.view_zoom >= f32::from(key.zoom) + 0.75
+    paint.view_zoom >= f32::from(key.zoom) + EXACT_FILL_MAGNIFICATION
 }
 
 const PLATE_TILE_EDGE: f64 = 256.0;
