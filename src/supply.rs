@@ -485,15 +485,42 @@ impl Reach {
 }
 
 fn client() -> Result<Client> {
-    Client::builder()
+    let builder = Client::builder()
         .user_agent(concat!(
             "eternalist-cartography/",
             env!("CARGO_PKG_VERSION")
         ))
         .connect_timeout(CONNECT_LIMIT)
-        .timeout(TRANSFER_LIMIT)
-        .build()
-        .context("build tile origin client")
+        .timeout(TRANSFER_LIMIT);
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_certs_only(android_roots()?);
+    builder.build().context("build tile origin client")
+}
+
+/// Android's trusted roots, read from its system store: updatable in Conscrypt's APEX since
+/// Android 14, fixed in the system image before. The platform verifier lives in Java beyond a
+/// native activity's reach, so these roots verify directly.
+#[cfg(target_os = "android")]
+fn android_roots() -> Result<Vec<pmtiles::reqwest::Certificate>> {
+    let store = [
+        "/apex/com.android.conscrypt/cacerts",
+        "/system/etc/security/cacerts",
+    ]
+    .into_iter()
+    .map(Path::new)
+    .find(|store| store.is_dir())
+    .context("Android exposes no trusted root store")?;
+    let roots = fs::read_dir(store)
+        .with_context(|| format!("read {}", store.display()))?
+        .map(|entry| {
+            let path = entry?.path();
+            let pem = fs::read(&path).with_context(|| format!("read {}", path.display()))?;
+            pmtiles::reqwest::Certificate::from_pem(&pem)
+                .with_context(|| format!("parse {}", path.display()))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    ensure!(!roots.is_empty(), "{} holds no roots", store.display());
+    Ok(roots)
 }
 
 #[derive(Deserialize)]
