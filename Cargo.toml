@@ -22,7 +22,7 @@ atomic-write-file = "0.3.1"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 bytes = "1.12.1"
 crossbeam-channel = "0.5.16"
-eternalist-apps = ">=0.14, <0.16"
+eternalist-apps = ">=0.14, <0.17"
 fast-mvt = { version = "0.6.2", default-features = false, features = ["reader"] }
 futures-util = "0.3.34"
 geo-types = "0.7.20"
